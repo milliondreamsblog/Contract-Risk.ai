@@ -39,3 +39,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local SQLite stores (rebuilt via `npm run seed` + `npm run generate-embeddings`)
+data/*.db
+data/*.db-journal
+
+# Claude Code local agent state
+.claude/
