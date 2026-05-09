@@ -8,6 +8,7 @@ import { generateDeviationSummaries } from '@/lib/services/deviationSummary.serv
 import { calculateRiskScore, getRiskLevel, enhancedScorer, ContractContext } from '@/lib/services/scorer.service';
 import { explainClause } from '@/lib/services/explainer.service';
 import { ALLOWED_FILE_TYPES, MAX_FILE_SIZE, DISCLAIMER, IMPACT_PROFILES } from '@/lib/utils/constants';
+import { fileTypeFromBuffer } from 'file-type';
 import type { IndianLawViolation, SemanticMatch } from '@/lib/types/contract.types';
 import { db } from '@/lib/db/client';
 import { requireAuth } from '@/lib/api/auth';
@@ -194,17 +195,59 @@ export async function POST(request: NextRequest) {
         if (context.durationMonths) console.log(`[REQUEST] ⏱️ Duration: ${context.durationMonths} months`);
         console.log('');
 
-        // 2. Validate file
-        if (!ALLOWED_FILE_TYPES.includes(file.type)) {
+        // 2. Validate file — size first (cheap), then magic bytes
+        if (file.size > MAX_FILE_SIZE) {
+            return NextResponse.json(
+                { success: false, error: 'File must be under 10MB' },
+                { status: 400 }
+            );
+        }
+
+        const buffer = Buffer.from(await file.arrayBuffer());
+
+        // file-type sniffs PDF/DOCX/PNG/JPEG by magic bytes. Plain text returns
+        // undefined and is handled separately by extension + content check.
+        const sniffed = await fileTypeFromBuffer(buffer);
+        const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+
+        let detectedMime: string;
+        if (sniffed) {
+            detectedMime = sniffed.mime;
+        } else if (ext === 'txt') {
+            // crude UTF-8 sanity check: no null bytes in the first 4KB
+            const head = buffer.subarray(0, 4096);
+            if (head.includes(0)) {
+                return NextResponse.json(
+                    { success: false, error: 'Invalid text file' },
+                    { status: 400 }
+                );
+            }
+            detectedMime = 'text/plain';
+        } else {
+            return NextResponse.json(
+                { success: false, error: 'Unrecognized file format' },
+                { status: 400 }
+            );
+        }
+
+        if (!ALLOWED_FILE_TYPES.includes(detectedMime)) {
             return NextResponse.json(
                 { success: false, error: 'Only PDF, DOCX, TXT, PNG, JPG files allowed' },
                 { status: 400 }
             );
         }
 
-        if (file.size > MAX_FILE_SIZE) {
+        // Reject extension/MIME mismatch (e.g. malware.exe disguised as .pdf)
+        const mimeToExt: Record<string, string[]> = {
+            'application/pdf': ['pdf'],
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['docx'],
+            'image/png': ['png'],
+            'image/jpeg': ['jpg', 'jpeg'],
+            'text/plain': ['txt'],
+        };
+        if (!mimeToExt[detectedMime]?.includes(ext)) {
             return NextResponse.json(
-                { success: false, error: 'File must be under 10MB' },
+                { success: false, error: 'File extension does not match its content' },
                 { status: 400 }
             );
         }

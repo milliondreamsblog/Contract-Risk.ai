@@ -6,6 +6,8 @@ import Footer from '@/components/landing/Footer';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Loader2, FileText, Sparkles, Download, Save, Plus, ChevronRight, Wand2 } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 interface Template {
     id: string;
@@ -442,20 +444,9 @@ export default function CreateContractPage() {
                                     {/* Content Preview */}
                                     <div className="relative z-10 prose prose-sm max-w-none">
                                         {content ? (
-                                            <div
-                                                dangerouslySetInnerHTML={{
-                                                    __html: content
-                                                        .replace(/^# (.*)$/gm, '<h1 class="text-xl font-bold mb-4">$1</h1>')
-                                                        .replace(/^## (.*)$/gm, '<h2 class="text-lg font-semibold mt-6 mb-2 text-primary">$1</h2>')
-                                                        .replace(/^### (.*)$/gm, '<h3 class="text-md font-medium mt-4 mb-2">$1</h3>')
-                                                        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-                                                        .replace(/\*([^*]+)\*/g, '<em>$1</em>')
-                                                        .replace(/^- (.*)$/gm, '<li>$1</li>')
-                                                        .replace(/^---$/gm, '<hr class="my-4 border-gray-200"/>')
-                                                        .replace(/\n\n/g, '</p><p class="my-2">')
-                                                        .replace(/\n/g, '<br/>')
-                                                }}
-                                            />
+                                            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                                {content}
+                                            </ReactMarkdown>
                                         ) : (
                                             <div className="text-center text-muted-foreground py-20">
                                                 <FileText className="w-12 h-12 mx-auto mb-4 opacity-30" />
