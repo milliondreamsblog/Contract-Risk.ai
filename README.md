@@ -1,4 +1,4 @@
-# 🚀 AndhaKanoon (अंधा क़ानून)
+# Contract-Risk.ai
 
 **The AI Legal Sentinel for Indian Freelancers**
 
