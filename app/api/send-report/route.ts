@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
 import puppeteer from 'puppeteer';
+import { requireAuth } from '@/lib/api/auth';
+import { checkRateLimit } from '@/lib/api/rateLimit';
+import { safeError } from '@/lib/api/errors';
 
 // Generate HTML content for the PDF report
 function generateReportHtml(results: any): string {
@@ -108,11 +111,28 @@ async function generatePdfBuffer(analysisData: any): Promise<Buffer> {
 }
 
 export async function POST(request: NextRequest) {
+    const auth = await requireAuth();
+    if (auth instanceof NextResponse) return auth;
+    const { userId } = auth;
+
+    const rl = checkRateLimit(`send-report:${userId}`, 5, 60 * 60 * 1000);
+    if (!rl.allowed) {
+        return NextResponse.json(
+            { success: false, error: 'Rate limit exceeded. Try again later.' },
+            { status: 429, headers: { 'Retry-After': String(Math.ceil((rl.resetAt - Date.now()) / 1000)) } }
+        );
+    }
+
     try {
         const { email, results, attachPdf } = await request.json();
 
         if (!email || !results) {
             return NextResponse.json({ success: false, error: 'Missing email or results' }, { status: 400 });
+        }
+
+        // Validate email format to prevent header injection / typos
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            return NextResponse.json({ success: false, error: 'Invalid email address' }, { status: 400 });
         }
 
         // Gmail SMTP Configuration

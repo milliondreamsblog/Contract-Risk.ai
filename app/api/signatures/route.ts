@@ -2,26 +2,31 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
     createSignature,
     getSignaturesByUser,
-    getSignatureById,
     deleteSignature
 } from '@/lib/services/contractManager.service';
+import { requireAuth } from '@/lib/api/auth';
+import { safeError } from '@/lib/api/errors';
 
 // GET /api/signatures - List user's signatures
 export async function GET() {
+    const a = await requireAuth();
+    if (a instanceof NextResponse) return a;
+    const { userId } = a;
+
     try {
-        const signatures = getSignaturesByUser();
+        const signatures = getSignaturesByUser(userId);
         return NextResponse.json({ success: true, signatures });
     } catch (error) {
-        console.error('[API] signatures GET error:', error);
-        return NextResponse.json(
-            { success: false, error: 'Failed to fetch signatures' },
-            { status: 500 }
-        );
+        return safeError('fetch signatures', error);
     }
 }
 
 // POST /api/signatures - Upload a new signature
 export async function POST(request: NextRequest) {
+    const a = await requireAuth();
+    if (a instanceof NextResponse) return a;
+    const { userId } = a;
+
     try {
         const body = await request.json();
         const { label, imageData } = body;
@@ -41,20 +46,20 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const signature = createSignature({ label, imageData });
+        const signature = createSignature({ userId, label, imageData });
         return NextResponse.json({ success: true, signature });
 
     } catch (error) {
-        console.error('[API] signatures POST error:', error);
-        return NextResponse.json(
-            { success: false, error: 'Failed to create signature' },
-            { status: 500 }
-        );
+        return safeError('create signature', error);
     }
 }
 
 // DELETE /api/signatures - Delete a signature
 export async function DELETE(request: NextRequest) {
+    const a = await requireAuth();
+    if (a instanceof NextResponse) return a;
+    const { userId } = a;
+
     try {
         const { searchParams } = new URL(request.url);
         const id = searchParams.get('id');
@@ -66,7 +71,7 @@ export async function DELETE(request: NextRequest) {
             );
         }
 
-        const deleted = deleteSignature(id);
+        const deleted = deleteSignature(id, userId);
 
         if (!deleted) {
             return NextResponse.json(
@@ -78,10 +83,6 @@ export async function DELETE(request: NextRequest) {
         return NextResponse.json({ success: true });
 
     } catch (error) {
-        console.error('[API] signatures DELETE error:', error);
-        return NextResponse.json(
-            { success: false, error: 'Failed to delete signature' },
-            { status: 500 }
-        );
+        return safeError('delete signature', error);
     }
 }

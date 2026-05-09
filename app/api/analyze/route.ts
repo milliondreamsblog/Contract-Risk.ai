@@ -10,6 +10,8 @@ import { explainClause } from '@/lib/services/explainer.service';
 import { ALLOWED_FILE_TYPES, MAX_FILE_SIZE, DISCLAIMER, IMPACT_PROFILES } from '@/lib/utils/constants';
 import type { IndianLawViolation, SemanticMatch } from '@/lib/types/contract.types';
 import { db } from '@/lib/db/client';
+import { requireAuth } from '@/lib/api/auth';
+import { checkRateLimit } from '@/lib/api/rateLimit';
 
 // Generate unique analysis ID
 function generateAnalysisId(): string {
@@ -147,6 +149,18 @@ async function storeAnalysisContext(
 }
 
 export async function POST(request: NextRequest) {
+    const auth = await requireAuth();
+    if (auth instanceof NextResponse) return auth;
+    const { userId } = auth;
+
+    const rl = checkRateLimit(`analyze:${userId}`, 10, 60 * 60 * 1000);
+    if (!rl.allowed) {
+        return NextResponse.json(
+            { success: false, error: 'Rate limit exceeded. Try again later.' },
+            { status: 429, headers: { 'Retry-After': String(Math.ceil((rl.resetAt - Date.now()) / 1000)) } }
+        );
+    }
+
     const startTime = Date.now();
     const analysisId = generateAnalysisId();
 

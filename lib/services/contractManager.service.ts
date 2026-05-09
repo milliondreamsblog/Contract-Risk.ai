@@ -1,7 +1,9 @@
 /**
  * Contract Manager Service
- * 
+ *
  * Handles CRUD operations for contracts, drafts, templates, clauses, and signatures.
+ * All per-user resources (contracts, signatures) are scoped by userId. Callers must
+ * pass the authenticated Clerk userId; there is intentionally no default fallback.
  */
 
 import { db } from '../db/client';
@@ -50,7 +52,7 @@ export interface ContractTemplate {
 // =====================================================
 
 export function createContract(data: {
-    userId?: string;
+    userId: string;
     title: string;
     content: string;
     status?: 'draft' | 'final';
@@ -66,7 +68,7 @@ export function createContract(data: {
 
     stmt.run(
         id,
-        data.userId || 'default',
+        data.userId,
         data.title,
         data.content,
         data.status || 'draft',
@@ -75,20 +77,20 @@ export function createContract(data: {
         now
     );
 
-    return getContractById(id)!;
+    return getContractById(id, data.userId)!;
 }
 
-export function getContractById(id: string): Contract | null {
+export function getContractById(id: string, userId: string): Contract | null {
     const stmt = db.prepare(`
-        SELECT id, user_id as userId, title, status, content, template_id as templateId, 
+        SELECT id, user_id as userId, title, status, content, template_id as templateId,
                created_at as createdAt, updated_at as updatedAt
-        FROM contracts WHERE id = ?
+        FROM contracts WHERE id = ? AND user_id = ?
     `);
 
-    return stmt.get(id) as Contract | null;
+    return stmt.get(id, userId) as Contract | null;
 }
 
-export function getContractsByUser(userId: string = 'default'): Contract[] {
+export function getContractsByUser(userId: string): Contract[] {
     const stmt = db.prepare(`
         SELECT id, user_id as userId, title, status, content, template_id as templateId,
                created_at as createdAt, updated_at as updatedAt
@@ -99,11 +101,14 @@ export function getContractsByUser(userId: string = 'default'): Contract[] {
     return stmt.all(userId) as Contract[];
 }
 
-export function updateContract(id: string, data: Partial<{
+export function updateContract(id: string, userId: string, data: Partial<{
     title: string;
     content: string;
     status: 'draft' | 'final';
 }>): Contract | null {
+    // Verify ownership before any mutation
+    if (!getContractById(id, userId)) return null;
+
     const updates: string[] = [];
     const values: any[] = [];
 
@@ -120,23 +125,24 @@ export function updateContract(id: string, data: Partial<{
         values.push(data.status);
     }
 
-    if (updates.length === 0) return getContractById(id);
+    if (updates.length === 0) return getContractById(id, userId);
 
     updates.push('updated_at = ?');
     values.push(new Date().toISOString());
     values.push(id);
+    values.push(userId);
 
     const stmt = db.prepare(`
-        UPDATE contracts SET ${updates.join(', ')} WHERE id = ?
+        UPDATE contracts SET ${updates.join(', ')} WHERE id = ? AND user_id = ?
     `);
 
     stmt.run(...values);
-    return getContractById(id);
+    return getContractById(id, userId);
 }
 
-export function deleteContract(id: string): boolean {
-    const stmt = db.prepare('DELETE FROM contracts WHERE id = ?');
-    const result = stmt.run(id);
+export function deleteContract(id: string, userId: string): boolean {
+    const stmt = db.prepare('DELETE FROM contracts WHERE id = ? AND user_id = ?');
+    const result = stmt.run(id, userId);
     return result.changes > 0;
 }
 
@@ -145,7 +151,7 @@ export function deleteContract(id: string): boolean {
 // =====================================================
 
 export function createSignature(data: {
-    userId?: string;
+    userId: string;
     label: string;
     imageData: string;
 }): Signature {
@@ -157,21 +163,21 @@ export function createSignature(data: {
         VALUES (?, ?, ?, ?, ?)
     `);
 
-    stmt.run(id, data.userId || 'default', data.label, data.imageData, now);
+    stmt.run(id, data.userId, data.label, data.imageData, now);
 
-    return getSignatureById(id)!;
+    return getSignatureById(id, data.userId)!;
 }
 
-export function getSignatureById(id: string): Signature | null {
+export function getSignatureById(id: string, userId: string): Signature | null {
     const stmt = db.prepare(`
         SELECT id, user_id as userId, label, image_data as imageData, created_at as createdAt
-        FROM signatures WHERE id = ?
+        FROM signatures WHERE id = ? AND user_id = ?
     `);
 
-    return stmt.get(id) as Signature | null;
+    return stmt.get(id, userId) as Signature | null;
 }
 
-export function getSignaturesByUser(userId: string = 'default'): Signature[] {
+export function getSignaturesByUser(userId: string): Signature[] {
     const stmt = db.prepare(`
         SELECT id, user_id as userId, label, image_data as imageData, created_at as createdAt
         FROM signatures WHERE user_id = ?
@@ -181,9 +187,9 @@ export function getSignaturesByUser(userId: string = 'default'): Signature[] {
     return stmt.all(userId) as Signature[];
 }
 
-export function deleteSignature(id: string): boolean {
-    const stmt = db.prepare('DELETE FROM signatures WHERE id = ?');
-    const result = stmt.run(id);
+export function deleteSignature(id: string, userId: string): boolean {
+    const stmt = db.prepare('DELETE FROM signatures WHERE id = ? AND user_id = ?');
+    const result = stmt.run(id, userId);
     return result.changes > 0;
 }
 

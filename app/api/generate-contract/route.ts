@@ -1,7 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { generateContractDraft, enhanceContract } from '@/lib/services/contractGenerator.service';
+import { requireAuth } from '@/lib/api/auth';
+import { checkRateLimit } from '@/lib/api/rateLimit';
+import { safeError } from '@/lib/api/errors';
 
 export async function POST(request: NextRequest) {
+    const auth = await requireAuth();
+    if (auth instanceof NextResponse) return auth;
+    const { userId } = auth;
+
+    const rl = checkRateLimit(`generate-contract:${userId}`, 20, 60 * 60 * 1000);
+    if (!rl.allowed) {
+        return NextResponse.json(
+            { success: false, error: 'Rate limit exceeded. Try again later.' },
+            { status: 429, headers: { 'Retry-After': String(Math.ceil((rl.resetAt - Date.now()) / 1000)) } }
+        );
+    }
+
     try {
         const body = await request.json();
         const { prompt, templateId, action, existingContent, clauseText } = body;
@@ -30,10 +45,6 @@ export async function POST(request: NextRequest) {
         });
 
     } catch (error) {
-        console.error('[API] generate-contract error:', error);
-        return NextResponse.json(
-            { success: false, error: 'Failed to generate contract' },
-            { status: 500 }
-        );
+        return safeError('generate contract', error);
     }
 }

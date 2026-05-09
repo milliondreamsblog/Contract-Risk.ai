@@ -10,9 +10,15 @@ import {
     getClauseCategories,
     getTemplateCategories
 } from '@/lib/services/contractManager.service';
+import { requireAuth } from '@/lib/api/auth';
+import { safeError } from '@/lib/api/errors';
 
 // GET /api/contracts - List contracts, templates, or clauses
 export async function GET(request: NextRequest) {
+    const a = await requireAuth();
+    if (a instanceof NextResponse) return a;
+    const { userId } = a;
+
     try {
         const { searchParams } = new URL(request.url);
         const type = searchParams.get('type') || 'contracts';
@@ -22,7 +28,7 @@ export async function GET(request: NextRequest) {
         switch (type) {
             case 'contracts':
                 if (id) {
-                    const contract = getContractById(id);
+                    const contract = getContractById(id, userId);
                     if (!contract) {
                         return NextResponse.json(
                             { success: false, error: 'Contract not found' },
@@ -31,7 +37,7 @@ export async function GET(request: NextRequest) {
                     }
                     return NextResponse.json({ success: true, contract });
                 }
-                const contracts = getContractsByUser();
+                const contracts = getContractsByUser(userId);
                 return NextResponse.json({ success: true, contracts });
 
             case 'templates':
@@ -52,16 +58,16 @@ export async function GET(request: NextRequest) {
         }
 
     } catch (error) {
-        console.error('[API] contracts GET error:', error);
-        return NextResponse.json(
-            { success: false, error: 'Failed to fetch data' },
-            { status: 500 }
-        );
+        return safeError('fetch data', error);
     }
 }
 
 // POST /api/contracts - Create a new contract/draft
 export async function POST(request: NextRequest) {
+    const a = await requireAuth();
+    if (a instanceof NextResponse) return a;
+    const { userId } = a;
+
     try {
         const body = await request.json();
         const { title, content, status, templateId } = body;
@@ -74,6 +80,7 @@ export async function POST(request: NextRequest) {
         }
 
         const contract = createContract({
+            userId,
             title,
             content,
             status: status || 'draft',
@@ -83,16 +90,16 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: true, contract });
 
     } catch (error) {
-        console.error('[API] contracts POST error:', error);
-        return NextResponse.json(
-            { success: false, error: 'Failed to create contract' },
-            { status: 500 }
-        );
+        return safeError('create contract', error);
     }
 }
 
 // PUT /api/contracts - Update a contract
 export async function PUT(request: NextRequest) {
+    const a = await requireAuth();
+    if (a instanceof NextResponse) return a;
+    const { userId } = a;
+
     try {
         const body = await request.json();
         const { id, title, content, status } = body;
@@ -104,7 +111,7 @@ export async function PUT(request: NextRequest) {
             );
         }
 
-        const updated = updateContract(id, { title, content, status });
+        const updated = updateContract(id, userId, { title, content, status });
 
         if (!updated) {
             return NextResponse.json(
@@ -116,16 +123,16 @@ export async function PUT(request: NextRequest) {
         return NextResponse.json({ success: true, contract: updated });
 
     } catch (error) {
-        console.error('[API] contracts PUT error:', error);
-        return NextResponse.json(
-            { success: false, error: 'Failed to update contract' },
-            { status: 500 }
-        );
+        return safeError('update contract', error);
     }
 }
 
 // DELETE /api/contracts - Delete a contract
 export async function DELETE(request: NextRequest) {
+    const a = await requireAuth();
+    if (a instanceof NextResponse) return a;
+    const { userId } = a;
+
     try {
         const { searchParams } = new URL(request.url);
         const id = searchParams.get('id');
@@ -137,7 +144,7 @@ export async function DELETE(request: NextRequest) {
             );
         }
 
-        const deleted = deleteContract(id);
+        const deleted = deleteContract(id, userId);
 
         if (!deleted) {
             return NextResponse.json(
@@ -149,10 +156,6 @@ export async function DELETE(request: NextRequest) {
         return NextResponse.json({ success: true });
 
     } catch (error) {
-        console.error('[API] contracts DELETE error:', error);
-        return NextResponse.json(
-            { success: false, error: 'Failed to delete contract' },
-            { status: 500 }
-        );
+        return safeError('delete contract', error);
     }
 }
